@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "awp": {
+      "url": "https://localhost:<DAEMON_PORT>/mcp"
+    }
+  }
+}

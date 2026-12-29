@@ -1,0 +1,12 @@
+{
+  "name": "awp-codex",
+  "version": "0.2.3",
+  "description": "AWP workflow skills and first-turn task context from the local Daemon.",
+  "skills": "./skills/",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "AWP Codex",
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/icon.png"
+  }
+}
