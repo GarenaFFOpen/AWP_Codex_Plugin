@@ -17,7 +17,8 @@ function parseConfig(text) {
     };
     var section = '';
     text.split(/\r?\n/).forEach(function (line) {
-        line = line.trim();
+        // A # inside a quoted URL, header or environment key is data.
+        line = line.replace(/^((?:[^"'#]|"(?:[^"\\]|\\.)*"|'[^']*')*)#.*$/, '$1').trim();
         var heading = /^\[([^\]]+)\]$/.exec(line);
         if (heading) { section = heading[1]; return; }
         if (!Object.prototype.hasOwnProperty.call(sections, section) || !line || line[0] === '#') { return; }
@@ -93,7 +94,7 @@ function validateRpc(status, contentType, headers, raw, id) {
 function fetchPrompt(sessionId, rpc) {
     var initialized = rpc('initialize', {
         protocolVersion: PROTOCOL_VERSION, capabilities: {},
-        clientInfo: { name: 'awp-codex-hook', version: '0.2.1' }
+        clientInfo: { name: 'awp-codex-hook', version: '0.3.0' }
     }, 1);
     var version = initialized.protocolVersion;
     if ([PROTOCOL_VERSION, '2025-06-18', '2025-03-26'].indexOf(version) < 0) { throw new Error('awp_mcp_protocol_unsupported'); }

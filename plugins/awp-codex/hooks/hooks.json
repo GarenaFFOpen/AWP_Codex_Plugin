@@ -14,6 +14,19 @@
           }
         ]
       }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/cat \"${PLUGIN_ROOT}/hooks/task_context.json\"",
+            "commandWindows": "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); [Console]::WriteLine([IO.File]::ReadAllText(\"$env:PLUGIN_ROOT/hooks/task_context.json\"))",
+            "timeout": 5,
+            "additionalContextLimit": 2048
+          }
+        ]
+      }
     ]
   }
 }
