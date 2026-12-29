@@ -13,6 +13,7 @@ plugins/awp-codex/
   hooks/session_start.ps1
   hooks/session_start.sh
   hooks/session_start.js
+  hooks/task_context.json
   skills/awp-workflow/SKILL.md
   mcp.json.template
   README.md
@@ -33,10 +34,30 @@ codex plugin marketplace add https://github.com/GarenaFFOpen/AWP_Codex_Plugin.gi
 codex plugin add awp-codex@awp
 ```
 
+安装后在 Codex 检查 `SessionStart`、`UserPromptSubmit` 两个 Hook 的信任状态，
+并连接已登录正确项目的 AWP Daemon。仅启用 MCP 不代表 Hook 已运行。
+插件 0.3.0 的按轮取词需要 Daemon 提供只读工具 `awp_get_task_context`。
+
+## 核对任务规则
+
+在独立 Codex 中对同一个 AWP 项目依次要求解释一段代码、给方案、动手实现。
+在工具记录里核对每轮都先调用 `awp_get_task_context`，`task_type` 保持 `code`，
+`mode` 依次为 `ask`、`plan`、`agent`。无工作台任务也能取词，普通聊天应跳过。
+检查返回的 `project_id`、`prompt_mode`、`task_type`、`source_filename`、
+`fallback`、`rules` 和 `skills.status`。启用插件、发现 Hook、成功取词和实际遵循规则
+需要分别验证。旧版 Daemon 缺少工具时，首轮通用提示词仍可用，模型应说明本轮规则未加载。
+
+明确要求执行时才选 `agent`。已知任务类型时直接传该类型，无法判断才传
+`task_type=default`，由 Daemon 根据已认证项目分组推荐，例如程序用 `code`、策划用 `doc`。
+首轮提示词缺失、截断或与本轮 `base_id` 不符时，用 `base_cursor` 补取通用规则。
+所有响应的 `next_cursor` 都要跟到最后一页。每次把游标原样传给同一工具的 `cursor`，
+其他参数不变，读完再执行。仅在本轮 `skills.items` 包含 `gameplay-guide` 且涉及局内玩法
+方案或实现时读取玩法清单。
+
 ## 修改与发布
 
 1. 修改 `plugins/awp-codex/` 下的资源，并递增
-   `.codex-plugin/plugin.json` 的 `version`。
+   `.codex-plugin/plugin.json` 的 `version`，同步两个 SessionStart 脚本的 `clientInfo.version`。
 2. 在本地安装维护依赖并执行校验：
 
    ```powershell
@@ -64,7 +85,9 @@ codex plugin marketplace upgrade awp
 
 ## 功能边界
 
-- Hook 为 `command`，只注册 `SessionStart` 的 startup/resume/clear/fork，不注册每轮事件或 compact。
+- `SessionStart` 只匹配 startup、resume、clear、fork。另一个 `UserPromptSubmit` Hook
+  只输出插件包内固定的 `hooks/task_context.json`，不读取标准输入、对话或工作区，不联网。
+  Codex 收到提醒后根据本轮意图调用工具，按返回的规则和 Skill 工作。提醒本身不能保证模型调用。
 - Windows PowerShell 与 macOS Shell/JXA Hook 执行 MCP initialize、initialized 通知和 `prompts/get`，请求 `awp_agent_context`，
   将文本转为 `additionalContext`；后台仍是提示词唯一来源，不缓存正文。
 - 成功输出后在 Codex 提供的 `PLUGIN_DATA` 中写会话哈希标记；OS 文件锁防止并发重复。
@@ -76,16 +99,20 @@ codex plugin marketplace upgrade awp
   默认开启；没用过的不读取。平台把 `platform.collect_standalone_sessions` 设为 `false` 即可关闭。
 - macOS 使用系统 `flock` 文件锁，进程退出后自动释放。HTTP 请求头和响应仅暂存于
   权限为 0700 的独立临时目录，正常结束或失败时删除，不作为提示词缓存；强制终止可能留下临时目录。
-- 默认只取通用规则，不需要任务 ID。已移除绑定、解绑和取词 MCP tool。
+- 首轮 Hook 默认只取通用规则，无需任务 ID。逐轮工具不创建或绑定任务，也不授予写权限。
   Hook 只向 `prompts/get` 传入 Codex SessionStart 的 `session_id`，不传 `cwd`；Daemon 校验会话标识，但默认 Base 取词不据此推断任务或建立关联。
-  Daemon 与网页会话共用提示词解析入口，按需获取并缓存 `GET /api/prompts/base` 的正文和 MD5，
-  后续实际请求携带 known_hash 校验版本，未变化时复用正文，再按当前共享平台会话替换用户身份。
+  新版 Daemon 默认请求 `GET /api/prompts/base?audience=standalone`，与网页模板分开缓存。
+  后续请求携带 `known_hash` 校验版本，按当前项目替换用户身份，并在末尾标出 `[AWP base …]`。
+  旧平台忽略参数时沿用原 Base，不能据此认为本轮独立任务词已加载。
   支持 MCP Prompts 的客户端可显式传入原接口的 mode、可选 task_type 和 requirement_variant；
   指定其他模式时由 Daemon 返回 Base 与对应任务规则；build 保留 Build + Agent 组合。
-  不支持任务 ID 或文档目标生成，不预取全部模板，也不在插件内缓存后台模板。
+  这个 MCP Prompt 不接收任务 ID。独立的 `awp_get_task_context` 工具可用明确的
+  `task_node_id` 查询旧任务类型。两者都不生成文档目标，不预取全部模板。
 - 后台改词或项目/用户变更后开始新会话；已有模型上下文不会撤回。发布确认仍使用 AWP 发布界面。
-- 只访问 loopback MCP，禁用重定向和代理，不跳过 TLS 校验。总网络预算 7 秒，
-  Hook 超时 10 秒，正文最多 64 KiB；additionalContextLimit 为 16000。
+- 首轮 Hook 只访问 loopback MCP，禁用重定向和代理，不跳过 TLS 校验。总网络预算 7 秒，
+  超时 10 秒，正文最多 64 KiB，additionalContextLimit 为 16000。它仅解析用户级
+  `config.toml` 中的 `[mcp_servers.awp]` 及单独的请求头表，支持节标题和 URL 行尾注释。
+  逐轮静态提醒超时 5 秒，additionalContextLimit 为 2048。
 - 插件不携带后台业务提示词、Daemon 实现、个人凭据或固定开发机路径。
 
 代码整理、本地校验和原生发现测试不能替代新版 Platform/Daemon 部署、
