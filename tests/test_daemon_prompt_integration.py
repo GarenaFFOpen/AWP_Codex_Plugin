@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 import shutil
 import socket
-import ssl
 import subprocess
 import sys
 import threading
@@ -56,7 +55,11 @@ def test_packaged_command_calls_real_daemon_prompt_with_verified_tls(tmp_path, m
                               user_email="test@example.test", project="AWP")
     manager = SimpleNamespace(current=lambda: session, matches=lambda expected, project: expected is session)
     monkeypatch.setattr(module, "get_platform_session_manager", lambda: manager)
-    monkeypatch.setattr(module, "ssl_context_for_url", lambda url: ssl.create_default_context(cafile=certfile))
+    # Trust the backend only inside the test runner. The Hook starts untrusted.
+    monkeypatch.setenv("SSL_CERT_FILE", str(certfile))
+    monkeypatch.setattr(agent_context, "select_project", lambda project_id: session)
+    monkeypatch.setattr(agent_context, "note_session_opened", lambda _: None)
+    monkeypatch.setattr(agent_context, "standalone_prompts", module.DistributedPrompts(standalone=True))
     monkeypatch.setattr(agent_context, "distributed_prompts", module.DistributedPrompts())
     mcp = FastMCP("real-daemon-test", stateless_http=True, json_response=True)
     agent_context.register_agent_context_prompts(mcp)
@@ -66,9 +69,10 @@ def test_packaged_command_calls_real_daemon_prompt_with_verified_tls(tmp_path, m
     async def backend(request):
         assert "Authorization" not in request.headers
         assert "X-AWP-Daemon-Id" not in request.headers
-        assert not request.url.query
+        assert dict(request.query_params) == {"audience": "standalone"}
         backend_calls.append(request.url.path)
         return JSONResponse({
+            "audience": "standalone", "source_filename": "BasePrompt.md",
             "exists": True, "content": "Authoritative general rules for <UserEmail>", "hash": "test-hash",
         })
 
@@ -124,7 +128,9 @@ def test_packaged_command_calls_real_daemon_prompt_with_verified_tls(tmp_path, m
         assert trusted.returncode == 0, trusted.stderr
         output = json.loads(trusted.stdout)["hookSpecificOutput"]
         assert output["hookEventName"] == "SessionStart"
-        assert output["additionalContext"] == "Authoritative general rules for test@example.test"
+        assert output["additionalContext"] == agent_context.marked_base(
+            "AWP", "Authoritative general rules for test@example.test",
+        )
         assert "awp_runtime" not in output["additionalContext"]
         assert "synthetic-session" not in output["additionalContext"]
         assert len(backend_calls) == 1

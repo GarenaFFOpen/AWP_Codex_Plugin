@@ -31,12 +31,45 @@ def test_standalone_package_has_only_declared_distribution_resources():
     assert not (ROOT / "AIWorkflowPlatform").exists()
 
 
-def test_rejects_per_turn_hook(repository):
+def test_rejects_per_turn_prompt_request(repository):
     path = repository / package.PLUGIN / "hooks/hooks.json"
     hooks = json.loads(path.read_text(encoding="utf-8"))
     hooks["hooks"]["UserPromptSubmit"] = hooks["hooks"]["SessionStart"]
     path.write_text(json.dumps(hooks), encoding="utf-8")
-    with pytest.raises(ValueError, match="first-turn"):
+    with pytest.raises(ValueError, match="static task reminder"):
+        package.validate(repository)
+
+
+@pytest.mark.parametrize("key,value", [
+    ("input", {"prompt": "${prompt}"}),
+    ("command", "cat"),
+    ("commandWindows", "Get-Content -LiteralPath transcript"),
+])
+def test_rejects_turn_hook_reading_input_or_running_another_command(repository, key, value):
+    path = repository / package.PLUGIN / "hooks/hooks.json"
+    config = json.loads(path.read_text(encoding="utf-8"))
+    config["hooks"]["UserPromptSubmit"][0]["hooks"][0][key] = value
+    path.write_text(json.dumps(config), encoding="utf-8")
+    with pytest.raises(ValueError, match="static task reminder"):
+        package.validate(repository)
+
+
+def test_rejects_other_hook_events(repository):
+    path = repository / package.PLUGIN / "hooks/hooks.json"
+    config = json.loads(path.read_text(encoding="utf-8"))
+    config["hooks"]["PreToolUse"] = config["hooks"]["UserPromptSubmit"]
+    path.write_text(json.dumps(config), encoding="utf-8")
+    with pytest.raises(ValueError, match="Only SessionStart"):
+        package.validate(repository)
+
+
+@pytest.mark.parametrize("text", ["", "awp_get_task_context" + "中" * 2048])
+def test_rejects_missing_or_oversized_reminder(repository, text):
+    path = repository / package.PLUGIN / "hooks/task_context.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["hookSpecificOutput"]["additionalContext"] = text
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(ValueError, match="Invalid static task reminder"):
         package.validate(repository)
 
 
