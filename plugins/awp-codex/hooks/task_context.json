@@ -1,0 +1,6 @@
+{
+  "hookSpecificOutput": {
+    "hookEventName": "UserPromptSubmit",
+    "additionalContext": "仅 AWP 项目工作每轮先调只读 awp_get_task_context，普通聊天或无关项目跳过。mode 按本轮意图选：只读 ask，方案 plan，明确要求执行才用 agent。task_type 优先按任务选 code/config/doc/bugfix/review/test/ue/data/custom，不明传 default 由 Daemon 按项目分组推荐。已知 project_id 就传，明确引用旧任务时传 task_node_id。不传用户原话。若上下文没有与 base_id 匹配的完整 [AWP base …]，用 base_cursor 补取。凡有 next_cursor 逐页续取。游标原样传给同一工具的 cursor，其他参数不变，读完再执行。遵循本轮规则及 skills.items 的 load，仅当其中有 gameplay-guide 且涉及局内玩法方案或实现时调 awp_gameplay_guide（mode=plan 或 agent）。切项目、任务或模式重新取。规则不授予写权限，不自动建任务。旧版或失败时说明未完整加载，仅按已有资料和权限继续。"
+  }
+}

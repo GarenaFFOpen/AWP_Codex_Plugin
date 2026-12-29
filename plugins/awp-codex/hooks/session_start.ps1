@@ -39,7 +39,8 @@ function Read-AwpConfig {
     }
     $section = ''
     foreach ($line in [System.IO.File]::ReadAllLines($configPath, [System.Text.Encoding]::UTF8)) {
-        $trimmed = $line.Trim()
+        # A # inside a quoted URL, header or environment key is data.
+        $trimmed = ($line -replace '^((?:[^"''#]|"(?:[^"\\]|\\.)*"|''[^'']*'')*)#.*$', '$1').Trim()
         if ($trimmed -match '^\[([^\]]+)\]$') {
             $section = $Matches[1]
             continue
@@ -48,8 +49,11 @@ function Read-AwpConfig {
             continue
         }
         if ($trimmed -match '^([^=]+?)\s*=\s*(.*?)\s*$') {
-            $key = $Matches[1].Trim()
-            $sections[$section][$key] = Get-TomlScalar $Matches[2]
+            $key, $value = $Matches[1].Trim(), $Matches[2]
+            if ($key.StartsWith('"') -or $key.StartsWith("'")) {
+                $key = Get-TomlScalar $key
+            }
+            $sections[$section][$key] = Get-TomlScalar $value
         }
     }
     return $sections
@@ -67,7 +71,7 @@ function Get-AwpConnection {
         throw 'awp_loopback_mcp_url_required'
     }
     if ($uri.Scheme -notin @('http', 'https') -or
-        $uri.Host -notin @('localhost', '127.0.0.1', '::1') -or
+        $uri.Host -notin @('localhost', '127.0.0.1', '::1', '[::1]') -or
         $uri.UserInfo -ne '' -or $uri.Fragment -ne '' -or
         $uri.AbsolutePath.TrimEnd('/') -ne '/mcp') {
         throw 'awp_loopback_mcp_url_required'
@@ -162,7 +166,7 @@ function Get-AwpPrompt([string] $SessionId) {
     try {
         $initialized = Invoke-AwpRpc $client $connection.Url $headers 'initialize' @{
             protocolVersion = $ProtocolVersion; capabilities = @{};
-            clientInfo = @{ name = 'awp-codex-hook'; version = '0.2.0' }
+            clientInfo = @{ name = 'awp-codex-hook'; version = '0.3.0' }
         } 1 $cancel.Token
         $version = [string]$initialized.protocolVersion
         if ($version -notin @($ProtocolVersion, '2025-06-18', '2025-03-26')) {

@@ -65,6 +65,17 @@ assert.throws(() => hook.fetchPrompt('s', () => ({protocolVersion:'2025-11-25',c
 ''')
 
 
+def test_toml_trailing_comments_and_quoted_hashes():
+    check(r'''
+const config = '[mcp_servers.awp] # local\nurl = "http://127.0.0.1:8865/mcp" # port\n';
+const connection = hook.getConnection(config +
+    '[mcp_servers.awp.http_headers] # headers\n"X-One" = "a#b" # header\nX-Two = \'a#b\' # header\n');
+assert.equal(connection.url, 'http://127.0.0.1:8865/mcp');
+assert.deepEqual(connection.headers, {'X-One':'a#b', 'X-Two':'a#b'});
+assert.throws(() => hook.getConnection(config + 'enabled = false # disabled\n'), /disabled/);
+''')
+
+
 @pytest.mark.parametrize("case", ["redirect", "sse", "wrong_id", "rpc_error", "session_header", "oversized", "notification"])
 def test_transport_rejections(case):
     check('const scenario = ' + json.dumps(case) + r''';

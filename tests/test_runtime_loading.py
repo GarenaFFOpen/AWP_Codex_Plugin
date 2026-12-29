@@ -59,10 +59,11 @@ def test_native_plugin_skill_and_first_turn_hook_load_in_isolated_home(tmp_path)
         assert all(not item.get("errors") for item in hook_result["data"])
         hooks = [hook for item in hook_result["data"] for hook in item["hooks"]
                  if hook.get("pluginId") == "awp-codex@awp"]
-        assert len(hooks) == 1
-        assert hooks[0]["eventName"] == "sessionStart"
-        assert hooks[0]["trustStatus"] == "untrusted"
-        assert hooks[0]["timeoutSec"] == 10
+        assert len(hooks) == 2
+        assert {hook["eventName"]: hook["timeoutSec"] for hook in hooks} == {
+            "sessionStart": 10, "userPromptSubmit": 5,
+        }
+        assert all(hook["trustStatus"] == "untrusted" for hook in hooks)
         skill_result = request(3, "skills/list", {"cwds": [str(root)], "forceReload": True})
         skills = [skill for item in skill_result["data"] for skill in item["skills"]
                   if skill.get("pluginId") == "awp-codex@awp"]

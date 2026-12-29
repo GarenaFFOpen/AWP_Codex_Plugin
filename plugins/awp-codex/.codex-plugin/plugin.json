@@ -1,7 +1,7 @@
 {
   "name": "awp-codex",
-  "version": "0.2.3",
-  "description": "AWP workflow skills and first-turn task context from the local Daemon.",
+  "version": "0.3.0",
+  "description": "AWP workflow skills, session rules and per-turn task guidance from the local Daemon.",
   "skills": "./skills/",
   "hooks": "./hooks/hooks.json",
   "interface": {

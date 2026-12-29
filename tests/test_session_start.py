@@ -228,6 +228,32 @@ def test_reuses_configured_headers_and_environment_token(environment, monkeypatc
         assert headers["X-User"] == "synthetic-user"
 
 
+def test_toml_trailing_comments_preserve_hashes_inside_quotes(environment):
+    state, _, _, config, run = environment
+    url = config.read_text().splitlines()[1]
+    config.write_text(
+        '[mcp_servers.awp] # local daemon\n'
+        f'{url} # current port\n'
+        '[mcp_servers.awp.http_headers] # optional\n'
+        '"X-Marker" = "before#after" # explanation\n'
+        "X-Literal = 'x#y' # explanation\n",
+        encoding="utf-8",
+    )
+    response = run()
+    assert response.returncode == 0, response.stderr
+    assert json.loads(response.stdout)["hookSpecificOutput"]["additionalContext"] == state["text"]
+    for _, headers in state["calls"]:
+        assert headers["X-Marker"] == "before#after"
+        assert headers["X-Literal"] == "x#y"
+
+
+def test_disabled_with_toml_comment_does_not_fetch(environment):
+    state, _, data, config, run = environment
+    config.write_text(config.read_text() + "enabled = false # disabled\n", encoding="utf-8")
+    assert run().returncode == 1
+    assert not state["calls"] and not list(data.rglob("*.done"))
+
+
 def test_invalid_session_data_does_not_fetch(environment):
     state, event, _, _, run = environment
     for overrides in [{"session_id": ""}, {"session_id": " "}, {"session_id": "x" * 513}, {"session_id": 1}]:

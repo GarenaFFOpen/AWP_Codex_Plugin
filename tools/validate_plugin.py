@@ -13,6 +13,31 @@ PLUGIN = "plugins/awp-codex"
 MARKETPLACE = ".agents/plugins/marketplace.json"
 
 
+def _validate_task_reminder(plugin: Path, definitions: list) -> None:
+    # Only allow displaying the bundled literal. In particular, a per-turn
+    # command must never consume stdin, expand prompt data or use the network.
+    command = {
+        "type": "command",
+        "command": '/bin/cat "${PLUGIN_ROOT}/hooks/task_context.json"',
+        "commandWindows": (
+            '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); '
+            '[Console]::WriteLine([IO.File]::ReadAllText("$env:PLUGIN_ROOT/hooks/task_context.json"))'
+        ),
+        "timeout": 5,
+        "additionalContextLimit": 2048,
+    }
+    if definitions != [{"hooks": [command]}]:
+        raise ValueError("UserPromptSubmit must only display the static task reminder")
+    reminder = json.loads((plugin / "hooks/task_context.json").read_text(encoding="utf-8"))
+    context = reminder.get("hookSpecificOutput", {}).get("additionalContext")
+    if (
+        not isinstance(context, str) or "awp_get_task_context" not in context
+        or len(context.encode("utf-8")) > command["additionalContextLimit"]
+        or reminder != {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": context}}
+    ):
+        raise ValueError("Invalid static task reminder")
+
+
 def validate(root: Path) -> dict:
     root = root.resolve()
     plugin = root / PLUGIN
@@ -47,11 +72,13 @@ def validate(root: Path) -> dict:
     entry = marketplace["plugins"][0]
     if entry["name"] != "awp-codex" or entry["source"] != {"source": "local", "path": "./" + PLUGIN}:
         raise ValueError("Marketplace points outside the distributed plugin")
-    hooks = json.loads((plugin / "hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]
-    if set(hooks) != {"SessionStart"}:
-        raise ValueError("Only first-turn SessionStart is permitted")
+    config = json.loads((plugin / "hooks/hooks.json").read_text(encoding="utf-8"))
+    hooks = config["hooks"]
+    if set(config) != {"hooks"} or set(hooks) != {"SessionStart", "UserPromptSubmit"}:
+        raise ValueError("Only SessionStart and the static UserPromptSubmit reminder are permitted")
+    _validate_task_reminder(plugin, hooks["UserPromptSubmit"])
     definitions = hooks["SessionStart"]
-    if len(definitions) != 1 or len(definitions[0]["hooks"]) != 1:
+    if len(definitions) != 1 or set(definitions[0]) != {"matcher", "hooks"} or len(definitions[0]["hooks"]) != 1:
         raise ValueError("Exactly one first-turn Hook is required")
     hook = definitions[0]["hooks"][0]
     if set(hook) != {"type", "command", "commandWindows", "timeout", "additionalContextLimit", "statusMessage"}:
@@ -69,6 +96,10 @@ def validate(root: Path) -> dict:
         raise ValueError("Hook must run the packaged first-session MCP Prompt script")
     if type(hook["timeout"]) is not int or not 1 <= hook["timeout"] <= 10:
         raise ValueError("Invalid Hook timeout")
+    for suffix in ("ps1", "js"):
+        script = (plugin / f"hooks/session_start.{suffix}").read_text(encoding="utf-8")
+        if not re.search(r"clientInfo.*'awp-codex-hook'.*version\s*[:=]\s*'" + re.escape(manifest["version"]) + "'", script):
+            raise ValueError("Hook clientInfo version must match the plugin version")
     skill = (plugin / "skills/awp-workflow/SKILL.md").read_text(encoding="utf-8")
     parts = skill.split("---", 2)
     if len(parts) != 3 or parts[0].strip():
